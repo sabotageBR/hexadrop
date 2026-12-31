@@ -32,7 +32,7 @@ import { paintHexModel, hexPath } from './render/hexmodels.js';
 import { material as getMaterial } from './physics/materials.js';
 import { audio } from './core/audio.js';
 import { plataforma } from '@plataforma';
-import { PLATAFORMA, COM_ANUNCIOS, NO_APP, COM_PACOTES, VIDEO_NA_HORA } from './core/platform.js';
+import { PLATAFORMA, COM_ANUNCIOS, NO_APP, COM_PACOTES, VIDEO_NA_HORA, SEM_CARENCIA } from './core/platform.js';
 import { t, getLang, setLang, LANGS, LANG_NAMES, onLangChange, textosDosPacotes } from './core/i18n.js';
 import { PACOTES, pacote, creditaCompra, estornaCompra, zeraGuardandoCompras } from './game/pacotes.js';
 import { load, save, isPersistent } from './core/storage.js';
@@ -130,8 +130,12 @@ const HUD_LATERAL_BOTTOM = 10;
  * intervalo liberado desde a fase 1, o anuncio chegava justo quando o jogador
  * ainda decidia se o jogo valia a pena - e era ali que ele saia. Conta o
  * progresso salvo, nao a sessao: quem volta ja passou dessa decisao.
+ *
+ * No California Games ela nao existe (`SEM_CARENCIA`): a documentacao da
+ * PlataformaSDK pede o intervalo em todo ponto natural, e o portal ja segura os
+ * primeiros 30 s de gameplay e a frequencia.
  */
-const FASES_SEM_INTERVALO = 5;
+const FASES_SEM_INTERVALO = SEM_CARENCIA ? 0 : 5;
 
 /**
  * Nome do mundo no idioma do jogador. O `label` de themes.js e so o nome

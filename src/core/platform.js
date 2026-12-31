@@ -14,7 +14,9 @@
  * versao lisa, com o `Wavedash.init()` e a barra de carregamento. A `itch`
  * (itch.io) e o build da Wavedash sem SDK nenhum: sem anuncio, sem pacotes de
  * moedas e sem nuvem. A `gamepush` (GamePush) e o build da itch com o SDK da
- * GamePush, os anuncios dela e o russo (src/portais/gamepush.js).
+ * GamePush, os anuncios dela e o russo (src/portais/gamepush.js). O
+ * `californiagames` (californiagames.io) fala com a PlataformaSDK, que a origem
+ * de jogos do portal serve em /sdk/v1/ (src/portais/californiagames.js).
  *
  * O valor entra por `VITE_PLATAFORMA` no build. O Vite troca a expressao por
  * uma constante literal, entao o ramo que nao vale para o alvo sai do bundle.
@@ -39,7 +41,8 @@ const PORTAL =
   ALVO === 'gamepix' ||
   ALVO === 'wavedash' ||
   ALVO === 'itch' ||
-  ALVO === 'gamepush';
+  ALVO === 'gamepush' ||
+  ALVO === 'californiagames';
 
 export const PLATAFORMA = ALVO === 'lisa' || ALVO === 'app' || ALVO === 'crazy' || PORTAL ? ALVO : 'poki';
 
@@ -49,9 +52,15 @@ export const PLATAFORMA = ALVO === 'lisa' || ALVO === 'app' || ALVO === 'crazy' 
  * somem e o caminho gratuito fica no lugar. A ordem importa: o Rollup deixa no
  * bundle so a ultima comparacao, e com a GameMonetize por ultimo os outros
  * builds sairam byte a byte iguais quando a Wavedash e a itch entraram.
+ *
+ * O California Games entra na frente, com `||`: sem isso a comparacao que
+ * sobra no bundle dele seria a da GameMonetize, o nome de outro portal dentro
+ * do zip (`semMarcas`). Nos outros builds o primeiro termo e falso e o Rollup
+ * deixa so o resto, como antes.
  */
 export const COM_ANUNCIOS =
-  PLATAFORMA !== 'lisa' && PLATAFORMA !== 'wavedash' && PLATAFORMA !== 'itch' && PLATAFORMA !== 'gamemonetize';
+  PLATAFORMA === 'californiagames' ||
+  (PLATAFORMA !== 'lisa' && PLATAFORMA !== 'wavedash' && PLATAFORMA !== 'itch' && PLATAFORMA !== 'gamemonetize');
 
 /** O jogo esta empacotado como app (Android/iOS)? */
 export const NO_APP = PLATAFORMA === 'app';
@@ -79,3 +88,13 @@ export const COM_PACOTES = PLATAFORMA === 'wavedash';
  * `COM_ANUNCIOS` no build, e eles saem byte a byte iguais.
  */
 export const VIDEO_NA_HORA = PLATAFORMA === 'gamepush';
+
+/**
+ * A carencia de intervalo do comeco do jogo (`FASES_SEM_INTERVALO` em main.js)
+ * fica de fora no California Games: a documentacao da PlataformaSDK manda pedir
+ * o intervalo em todo ponto natural de pausa, e o proprio portal aplica o limite
+ * (nada nos primeiros 30 s de gameplay, no maximo um a cada 120 s). Comparacao
+ * unica, como `COM_PACOTES`: nos outros builds o Rollup resolve o ramo e eles
+ * saem byte a byte iguais.
+ */
+export const SEM_CARENCIA = PLATAFORMA === 'californiagames';

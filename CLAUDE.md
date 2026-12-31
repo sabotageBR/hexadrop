@@ -70,6 +70,12 @@ npm run portais -- --portal=gamepush --so=builds --versao=1.0.21 --destino=<past
                              # o zip, conferido por tools/gamepush-regras.mjs (sai com 1 se reprovar)
 npm run portais -- --portal=gamepush --so=arte --destino=<pasta>
                              # icones, capas, fundo, 20 telas (en e ru/) e os dois videos de 20 s, tambem em <pasta>
+
+npm run build:californiagames   # dist-californiagames/ (California Games, PlataformaSDK em /sdk/v1/)
+npm run preview:californiagames # serve dist-californiagames em 127.0.0.1:4180 (sem a SDK: o jogo abre sem ela)
+npm run verify:californiagames  # conformidade do California Games (precisa do preview:californiagames no ar)
+npm run pacote:californiagames  # o zip e o .sha256 em ../distribuicao/hexadrop/californiagames/build/
+                                # (a prova e as midias moram em jogos/distribuicao: node ferramentas/provar.mjs hexadrop)
 ```
 
 O app pede **Node 22** (`~/programas/node-v22.*`, no PATH pelo `~/.bashrc`; o
@@ -1126,6 +1132,20 @@ São cinco, e cada um existe porque um material precisava dele:
 - `glow` — o tubo de neon do **mundo neon**, copiado do jogo de referência medindo a
   foto pixel a pixel.
 
+**Luz e textura (30/12/2026, técnicas aprovadas pelo Evandro; versão 1.1.0):** tudo
+pintado uma vez e copiado por quadro, com os auxiliares em `render/luz.js`.
+
+- **Gelatina:** corpo em degradê (alto 12% mais fundo, terço de baixo aceso) e um filete
+  claro por dentro da beira de baixo. O reflexo sai da casa mais alta à esquerda
+  (`casaDoReflexo`), e não da caixa da peça: em L e T ele era cortado.
+- **Sombra de contato só na beira de baixo** da peça (`sombraDeContato`), nunca nos quatro
+  lados: entre vizinhas viraria a faixa escura dupla já recusada. O neon não tem.
+- **No pedestal**, a sombra segue as casas que estão pousadas nele (`drawSombraDaTorre`); o
+  hexágono tem uma oval na peça em que se apoia (`drawSombraDoHexagono`).
+- **Vinheta e acerto de cor ficam atrás da torre:** a peça aparece sempre na cor cheia.
+- O pedestal é uma imagem por tema e tamanho (`imagemDoPedestal`): os brilhos dele nasciam de
+  novo em todo quadro. Pedestal novo que passe de ~1,3x a largura do tampo pede mais folga ali.
+
 **O mundo 1 é de gelatina desde a 1.0.5**, pelo campo `pecas` do tema (`themes.js`), que
 força um estilo só para todas as peças por cima da escolha por material de `lookFor()` —
 e faz `usaTubo()` responder de acordo. Até a 1.0.4 ele era o tubo, e o tubo era a parte
@@ -1926,6 +1946,30 @@ Hosting. Regras:
 - **Prova do zip:** `node distribuicao/provar-gamepush.mjs <zip> --porta <n> --projeto 32798 --token ... --prefixo
   hexadrop.`, na raiz `em_tech/`. As telas e o `verify:gamepush` barram os CDNs da GamePush: nada daqui fala com o
   projeto real.
+
+**California Games** (`src/portais/californiagames.js`, 2026-11-17): o portal californiagames.io, pela PlataformaSDK
+1.1.0 e só pela documentação pública dela (`/developers/sdk`). Regras:
+
+- **A SDK não vai no zip:** `<script src="/sdk/v1/plataforma-sdk.js">` no `<head>` (`html` em `tools/portais-sdk.mjs`),
+  servido pela origem de jogos do portal. É o único caminho absoluto aceito (`absolutos`, que o `verify-build` lê);
+  fora do portal o arquivo não existe e o jogo abre sem SDK.
+- **`init()` e `gameLoadingStart()` na avaliação de `inicio.js`**, o progresso nas etapas (`CARGA`; a SDK descarta
+  fração a menos de 100 ms da anterior) e `gameLoadingFinished()` pelo de main.js. Gameplay pelos pontos de `base.js`.
+- **Intervalo em todo ponto natural** (`pontos`: `troca`, `proxima`, `recomeco`, `repetir`; nunca `retomar`), e **sem a
+  carência** das cinco primeiras fases: `SEM_CARENCIA` (`core/platform.js`, comparação única) zera
+  `FASES_SEM_INTERVALO` só neste build, porque o portal limita sozinho (30 s de gameplay, 1 a cada 120 s).
+- **Recompensado sempre com objeto** (`rewardedBreak({ size, onStart })`; a forma da Poki, com função, é ignorada em
+  silêncio pela SDK). Com `isAdBlocked()` os botões de vídeo somem pela regra do adaptador, e fica o caminho grátis.
+- **Sinais:** `pause`/`resume` são a pausa do portal e `mute`/`unmute` o mudo da plataforma (`base.js`). O portal manda
+  `pause`/`mute` também no começo de cada intervalo e `resume`/`unmute` antes de a promessa resolver: `base.js` ignora a
+  pausa do portal com o intervalo aberto, senão o `gameplayStart` sairia com o anúncio em andamento.
+- **Idioma:** `getLanguage()` no `_preparar`; o adaptador corta `LANGS` para `en`, `pt` e `es` (o portal só manda esses),
+  então o seletor dos ajustes mostra três. A escolha feita nos ajustes continua valendo.
+- **`COM_ANUNCIOS` começa por `PLATAFORMA === 'californiagames' ||`:** sem isso a comparação que sobra no bundle seria a
+  da GameMonetize, o nome de outro portal dentro do zip (`semMarcas`). Os outros 13 builds saíram byte a byte iguais.
+- **Prova:** `node ferramentas/provar.mjs hexadrop` em `jogos/distribuicao` (fora deste repositório): o zip num iframe
+  de outra origem, com a SDK publicada e um host que imita o portal; o roteiro mora em
+  `distribuicao/hexadrop/californiagames/roteiro.mjs`. O `portaischeck` não cobre este portal.
 
 `tools/portaischeck.mjs` monta cada portal com ids de teste em `.tmp/portaischeck/` e serve o SDK falso
 pela mesma URL do de verdade (o da Wavedash entra antes dos scripts da página, como ela faz): confere carregamento, idioma, intervalo com som calado, prêmio, pausa do

@@ -1,7 +1,7 @@
 /**
  * Os pacotes e o material grafico dos portais de distribuicao (Y8, Playgama,
- * Yandex Games, GameMonetize, GameDistribution, GamePix, Wavedash, itch.io e
- * GamePush).
+ * Yandex Games, GameMonetize, GameDistribution, GamePix, Wavedash, itch.io,
+ * GamePush e California Games).
  *
  *   node tools/portais.mjs                    # builds e material de todos
  *   node tools/portais.mjs --so=builds        # so os zips
@@ -17,6 +17,9 @@
  *                                             # o da GamePush, conferido por tools/gamepush-regras.mjs
  *                                             # (o carregador oficial, os ids, nada de fora...): reprovado,
  *                                             # o empacotador sai com 1
+ *   node tools/portais.mjs --portal=californiagames --so=builds --destino=<pasta> --sem-pasta
+ *                                             # so o zip e o .sha256 em <pasta>, sem extrair
+ *                                             # (npm run pacote:californiagames)
  *   node tools/portais.mjs --portal=gamepush --so=arte --destino=<pasta>
  *                                             # capas, icones, fundo e os dois videos da GamePush,
  *                                             # com os nomes do envio, tambem em <pasta>
@@ -195,6 +198,9 @@ const ITENS = {
     { arq: 'tela-1920x1200-3', tipo: 'tela', w: 1920, h: 1200, cena: 'neon', fmt: 'png', doBuild: true },
     { arq: 'tela-1080x1920-4', tipo: 'tela', w: 1080, h: 1920, cena: 'puzzle', fmt: 'png', doBuild: true },
   ],
+  // O California Games: as midias (thumb, capa, telas e previa) saem das ferramentas de
+  // jogos/distribuicao (provar.mjs, capa.mjs), fora deste repositorio, para o pacote dele.
+  californiagames: [],
   gamepush: [
     // Promo Materials do painel e docs/distribution: PNG ate 6 MB, sem borda, sem fundo
     // branco ou transparente. Icones sem texto; capas so com o titulo (a logo); o fundo e
@@ -228,6 +234,11 @@ const ITENS = {
 const SO = opcao('so');
 /** `--destino=<pasta>`: onde mais deixar o zip, com ele extraido ao lado (`entrega`). */
 const destino = opcao('destino') ? resolve(opcao('destino')) : '';
+/**
+ * `--sem-pasta`: no `--destino` so o zip e o sha256 dele, sem a pasta extraida
+ * (o California Games recebe so o zip, e a prova o extrai sozinha).
+ */
+const SEM_PASTA = argv.includes('--sem-pasta');
 const ESCOLHIDOS = opcao('portal') ? opcao('portal').split(',') : Object.keys(PORTAIS);
 for (const p of ESCOLHIDOS) {
   if (!PORTAIS[p]) {
@@ -274,7 +285,7 @@ function builds() {
     if (p === 'gamepush') reprova('dist-gamepush', conferirBuildGamePush({ pasta: join(RAIZ, 'dist-gamepush'), zip }));
     if (destino) {
       const pasta = entrega(zip, nome);
-      if (p === 'gamepush') reprova(pasta, conferirBuildGamePush({ pasta, zip: join(destino, `${nome}.zip`) }));
+      if (p === 'gamepush' && pasta) reprova(pasta, conferirBuildGamePush({ pasta, zip: join(destino, `${nome}.zip`) }));
     }
   }
 }
@@ -298,16 +309,21 @@ function reprova(onde, falhas) {
  * `--destino=<pasta>`: uma copia do zip la, e o mesmo zip extraido ao lado, em
  * <pasta>/<nome>/ (o painel que aceita pasta, e para conferir sem abrir o zip).
  * A pasta extraida sai do zip, nunca do dist-<portal>: as duas sao iguais por
- * construcao.
+ * construcao. Com `--sem-pasta`, so o zip e o sha256 ao lado.
  * @param {string} zip
  * @param {string} nome
- * @returns {string} a pasta extraida
+ * @returns {string} a pasta extraida ('' com `--sem-pasta`)
  */
 function entrega(zip, nome) {
   mkdirSync(destino, { recursive: true });
   const copia = join(destino, `${nome}.zip`);
   const pasta = join(destino, nome);
   copyFileSync(zip, copia);
+  if (SEM_PASTA) {
+    copyFileSync(zip.replace(/\.zip$/, '.sha256'), join(destino, `${nome}.sha256`));
+    console.log(`  -> ${copia} (e o .sha256)`);
+    return '';
+  }
   rmSync(pasta, { recursive: true, force: true });
   const u = spawnSync('unzip', ['-q', copia, '-d', pasta], { encoding: 'utf8' });
   if (u.status !== 0) {

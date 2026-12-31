@@ -42,9 +42,15 @@ const PORTA_CDP = porta('porta-cdp') || 9119;
 const pedidos = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 // A GamePush tem a prova propria (o carregador oficial com quatro CDNs e o gp
 // entregue por callback): distribuicao/provar-gamepush.mjs e npm run test:gamepush.
-const ALVOS = pedidos.length ? pedidos : Object.keys(PORTAIS).filter((p) => p !== 'gamepush');
+// O California Games tambem: o portal de verdade e simulado pela prova de
+// jogos/distribuicao (ferramentas/provar.mjs, com a PlataformaSDK publicada).
+const ALVOS = pedidos.length ? pedidos : Object.keys(PORTAIS).filter((p) => p !== 'gamepush' && p !== 'californiagames');
 if (ALVOS.includes('gamepush')) {
   console.error('a GamePush nao passa por aqui: node distribuicao/provar-gamepush.mjs <zip> e npm run test:gamepush');
+  process.exit(2);
+}
+if (ALVOS.includes('californiagames')) {
+  console.error('o California Games nao passa por aqui: node ferramentas/provar.mjs hexadrop, em jogos/distribuicao');
   process.exit(2);
 }
 const IDS_TESTE = { appId: 'teste-app', gameId: 'teste-jogo' };

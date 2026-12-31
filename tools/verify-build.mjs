@@ -96,10 +96,17 @@ function conferirSemMarcas() {
   /** @type {string[]} */
   const absolutos = [];
   const naoBinario = new Set(['.html', '.js', '.mjs', '.css', '.json', '.svg', '.txt', '.webmanifest']);
+  /**
+   * Os caminhos absolutos do proprio portal (`absolutos` em tools/portais-sdk.mjs):
+   * so o SDK que a origem dele serve, como o /sdk/v1/plataforma-sdk.js do
+   * California Games. Qualquer outro continua reprovado.
+   */
+  const absolutosAceitos = new Set(PORTAL?.absolutos || []);
   /** @param {string} f @param {string} ref */
   const confereRef = (f, ref) => {
     if (/^(data:|blob:|#|https?:|wss?:|mailto:)/i.test(ref)) return;
     const onde = `${relative(DIST, f)}: ${ref}`;
+    if (absolutosAceitos.has(ref)) return;
     if (ref.startsWith('/')) {
       absolutos.push(onde);
       return;
@@ -253,6 +260,20 @@ if (PORTAL) {
     const falhas = conferirBuildGamePush({ pasta: DIST });
     check('gamepush: regras do pacote (tools/gamepush-regras.mjs)', falhas.length === 0, falhas.slice(0, 3).join(' | '));
     check('gamepush: nada da Wavedash (pacotes de moedas, nuvem)', !/coins-1500|triggerPaywall|uploadRemoteFile|hexadrop-save\.json/.test(allJs));
+  }
+  if (PORTAL_ID === 'californiagames') {
+    // A documentacao da PlataformaSDK: a tag no <head>, antes dos scripts do jogo, e
+    // a SDK fora do zip; o recompensado sempre na forma de objeto ({ size, onStart }),
+    // porque `rewardedBreak(funcao)` e ignorado em silencio e o onStart nunca roda.
+    const cabeca = indexHtml.split(/<\/head>/i)[0];
+    const tag = cabeca.indexOf('/sdk/v1/plataforma-sdk.js');
+    const modulo = cabeca.search(/<script[^>]*type="module"/i);
+    check('californiagames: a tag da SDK no <head>, antes dos scripts do jogo', tag >= 0 && (modulo < 0 || tag < modulo));
+    check('californiagames: a SDK fora do build', !files.some((f) => /plataforma-sdk\.js$/.test(f) || /[\\/]sdk[\\/]v\d/.test(relative(DIST, f))));
+    check('californiagames: init, loading e intervalos pela PlataformaSDK',
+      ['PlataformaSDK', '.init(', '.gameLoadingStart(', '.gameLoadingFinished(', '.commercialBreak(', '.rewardedBreak({'].every((s) => allJs.includes(s)));
+    // Todos os jogos do portal dividem a mesma origem: limpar o storage apagaria o save dos outros.
+    check('californiagames: nunca localStorage.clear()', !/localStorage\s*\.\s*clear\s*\(/.test(allJs));
   }
 } else if (COM_PLATAFORMA) {
   check('script do Poki SDK v2 presente', true);

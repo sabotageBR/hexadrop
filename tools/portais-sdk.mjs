@@ -20,6 +20,8 @@
  *                                 verify-build reprova qualquer nome de outro portal
  * @property {RegExp} [marca]      como o nome do portal aparece no build de outro portal
  *                                 que nao pode cita-lo (`semMarcas`)
+ * @property {string[]} [absolutos] caminhos absolutos que o build pode citar: o SDK que a
+ *                                 origem do portal serve (o /sdk/v1/ do California Games)
  */
 
 import { readFileSync } from 'node:fs';
@@ -177,5 +179,21 @@ export const PORTAIS = {
     semMarcas: true,
     marca: /gamepush|eponesh/i,
     arquivos: { 'LICENCAS.txt': licencasGamePush() },
+  },
+  californiagames: {
+    nome: 'California Games',
+    // A PlataformaSDK no <head>, pelo caminho relativo da documentacao: a
+    // origem de jogos do portal serve a SDK em /sdk/v1/, e ela nunca vai no zip
+    // ("Nao copie a SDK para dentro do seu build"). Fora do portal o arquivo
+    // nao existe, `PlataformaSDK` fica indefinido e o jogo abre sem SDK.
+    html: '<script src="/sdk/v1/plataforma-sdk.js"></script>',
+    hosts: [],
+    dominios: /(^|\.)(californiagames\.io)$/,
+    // Todos os jogos do portal dividem a origem games.californiagames.io, e a
+    // moderacao reprova marca e link de outro portal: nada da Poki no zip.
+    semMarcas: true,
+    marca: /california ?games|plataforma-?sdk/i,
+    // O unico caminho absoluto aceito no build (tools/verify-build.mjs).
+    absolutos: ['/sdk/v1/plataforma-sdk.js'],
   },
 };

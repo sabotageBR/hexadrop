@@ -530,40 +530,122 @@ function paintToonCel(ctx, cells, fill, scale, ox, oy, traco) {
   }
 }
 
+/** Mistura que guarda a transparencia da cor de origem (o vidro e `rgba`). */
+function tom(cor, alvo, t) {
+  const m = cor.startsWith('rgba') ? cor.match(/[\d.]+/g) : null;
+  const rgb = parseRgb(mixHex(cor, alvo, t));
+  return rgbStr(rgb, m && m.length > 3 ? Number(m[3]) : 1);
+}
+
+/** Afasta a cor do proprio cinza: mais viva, no mesmo brilho. */
+function maisViva(cor, k) {
+  const [r, g, b] = parseRgb(cor);
+  const m = r * 0.299 + g * 0.587 + b * 0.114;
+  const c = (v) => Math.max(0, Math.min(255, Math.round(m + (v - m) * k)));
+  const a = cor.startsWith('rgba') ? cor.match(/[\d.]+/g) : null;
+  return rgbStr([c(r), c(g), c(b)], a && a.length > 3 ? Number(a[3]) : 1);
+}
+
+/**
+ * Onde o reflexo cabe inteiro: a casa mais alta e, entre as mais altas, a mais
+ * a esquerda; com ela, as vizinhas da mesma fileira e as fileiras de baixo que
+ * cobrem o mesmo trecho. O reflexo saia da CAIXA da peca, e em L ou T o recorte
+ * comia metade dele.
+ * @param {[number,number][]} cells
+ * @returns {{x:number, topo:number, largura:number, fundo:number}} em casas
+ */
+function casaDoReflexo(cells) {
+  const tem = new Set(cells.map((c) => c[0] + ',' + c[1]));
+  let [x, y] = cells[0];
+  for (const [cx, cy] of cells) {
+    if (cy > y || (cy === y && cx < x)) {
+      x = cx;
+      y = cy;
+    }
+  }
+  let largura = 1;
+  while (tem.has(x + largura + ',' + y)) largura++;
+  let fundo = 1;
+  for (;;) {
+    let inteira = true;
+    for (let i = 0; i < largura; i++) if (!tem.has(x + i + ',' + (y - fundo))) inteira = false;
+    if (!inteira) break;
+    fundo++;
+  }
+  return { x, topo: y + 1, largura, fundo };
+}
+
+/**
+ * Tinta so na beira de BAIXO da silhueta, por dentro: tudo que esta na peca e
+ * sairia dela se ela subisse `altura`. E a sombra de contato e e o filete de
+ * luz. Nunca usar nos quatro lados: entre duas pecas vizinhas vira a faixa
+ * escura dupla que o Evandro ja recusou.
+ * @param {CanvasRenderingContext2D} ctx dentro do recorte da peca
+ */
+function beiraDeBaixo(ctx, cells, scale, ox, oy, r, altura, cor) {
+  const b = bounds(cells);
+  sil(ctx, cells, scale, ox, oy - altura, r);
+  ctx.rect(ox - scale, oy - (b.h + 1) * scale, (b.w + 2) * scale, (b.h + 2) * scale);
+  ctx.fillStyle = cor;
+  ctx.fill('evenodd');
+}
+
+/**
+ * Sombra de contato: a peca pesa sobre a de baixo. Tres camadas ate 8% da casa,
+ * somando 0,17 no encosto.
+ */
+function sombraDeContato(ctx, cells, scale, ox, oy, r) {
+  ctx.save();
+  sil(ctx, cells, scale, ox, oy, r);
+  ctx.clip('evenodd');
+  for (const alt of [0.08, 0.052, 0.026]) beiraDeBaixo(ctx, cells, scale, ox, oy, r, scale * alt, 'rgba(8, 4, 28, 0.06)');
+  ctx.restore();
+}
+
 function paintGelatina(ctx, cells, fill, scale, ox, oy, traco) {
   const r = scale * 0.28;
   const b = bounds(cells);
+  const topo = oy - b.h * scale;
+  // A luz atravessa a gelatina: o alto da peca fica 12% mais fundo e o terco de
+  // baixo acende, mais claro e mais vivo.
+  const luz = ctx.createLinearGradient(0, topo, 0, oy);
+  const viva = maisViva(fill, 1.25);
+  luz.addColorStop(0, tom(fill, '#000000', 0.12));
+  luz.addColorStop(0.42, fill);
+  luz.addColorStop(0.68, tom(viva, '#ffffff', 0.07));
+  luz.addColorStop(1, tom(viva, '#ffffff', lum(fill) < 96 ? 0.1 : 0.22));
   sil(ctx, cells, scale, ox, oy, r);
-  ctx.fillStyle = fill;
+  ctx.fillStyle = luz;
   ctx.globalAlpha = 0.92;
   ctx.fill('evenodd');
   ctx.globalAlpha = 1;
   ctx.save();
   sil(ctx, cells, scale, ox, oy, r);
   ctx.clip('evenodd');
+  // Filete claro por dentro da beira de baixo, logo acima da sombra de contato.
+  // Na cor da propria peca acesa: branco puro virava uma faixa cinza na escura.
+  const acesa = parseRgb(lighten(viva, lum(fill) < 96 ? 0.3 : 0.75));
+  for (const [alt, alfa] of [[0.19, 0.14], [0.14, 0.22]]) {
+    beiraDeBaixo(ctx, cells, scale, ox, oy, r, scale * alt, rgbStr(acesa, alfa));
+  }
+  const casa = casaDoReflexo(cells);
+  const cx = ox + casa.x * scale;
+  const cy = oy - casa.topo * scale;
   roundRect(
     ctx,
-    ox + scale * 0.16,
-    oy - b.h * scale + scale * 0.12,
-    b.w * scale - scale * 0.32,
-    b.h * scale * 0.42,
+    cx + scale * 0.16,
+    cy + scale * 0.12,
+    casa.largura * scale - scale * 0.32,
+    Math.min(casa.fundo, 2.4) * scale * 0.42,
     r * 0.7,
   );
   ctx.fillStyle = lighten(fill, 0.45);
   ctx.globalAlpha = 0.55;
   ctx.fill();
-  ctx.globalAlpha = 0.5;
+  ctx.globalAlpha = 0.6;
   ctx.fillStyle = '#fff';
   ctx.beginPath();
-  ctx.ellipse(
-    ox + b.w * scale * 0.35,
-    oy - b.h * scale + scale * 0.28,
-    scale * 0.28,
-    scale * 0.12,
-    -0.4,
-    0,
-    Math.PI * 2,
-  );
+  ctx.ellipse(cx + scale * 0.43, cy + scale * 0.29, scale * 0.21, scale * 0.095, -0.4, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
   // A borda e so um filete fino, por dentro do recorte e colado na silhueta,
@@ -713,6 +795,8 @@ function paintPiece(ctx, th, materialId, cells, scale, ox, oy, seed, colorIx = 0
 
   const b = bounds(cells);
   const radius = Math.max(1.5, scale * 0.14);
+  // O tubo de neon nao encosta na peca vizinha (ha um vao): sem contato, sem sombra.
+  if (look !== 'glow') sombraDeContato(ctx, cells, scale, ox, oy, look === 'gelatina' ? scale * 0.28 : radius);
   if (materialId === 'tnt') {
     sil(ctx, cells, scale, ox, oy, radius);
     hazardStripes(ctx, style, ox, oy, b.w * scale, b.h * scale, scale);

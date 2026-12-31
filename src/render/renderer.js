@@ -2,13 +2,15 @@
  * Desenho da cena.
  *
  * Tudo em Canvas 2D. As pecas sao sprites em cache desenhados com
- * transformacao, o cenario e um canvas pintado uma vez por tamanho de janela,
- * e o pos-processamento se resume a vinheta e tremor de camera.
+ * transformacao; cenario, vinheta e pedestal sao canvas pintados uma vez por
+ * tamanho de janela ou por fase. A vinheta e o acerto de cor ficam POR BAIXO da
+ * torre: a peca aparece sempre na cor cheia.
  */
 
 import { paintBackground } from './backgrounds.js';
 import { roundRect } from './draw2d.js';
 import { paintPedestal } from './pedestal.js';
+import { novaTela, tinta, acertarCor, fazerVinheta, sombraNoTampo, sombraOval } from './luz.js';
 import { tracePiece, TUBO, usaTubo, pieceHighlight } from './sprites.js';
 import { outlineLoops } from '../physics/shapes.js';
 import { material as getMaterial } from '../physics/materials.js';
@@ -28,6 +30,13 @@ export class Renderer {
     this.bgThemeId = '';
     this.bgW = 0;
     this.bgH = 0;
+    /** @type {HTMLCanvasElement|null} */
+    this.vinheta = null;
+    this.vinhetaChave = '';
+    /** @type {{tela:HTMLCanvasElement, chave:string, x:number, y:number, w:number, h:number}|null} */
+    this.pedestal = null;
+    /** Trechos do tampo com peca em cima, x0 e x1 em metros (reaproveitado). */
+    this.apoios = [];
   }
 
   /**
@@ -45,6 +54,7 @@ export class Renderer {
     const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
     ctx.scale(dpr, dpr);
     paintBackground(ctx, theme, w, h);
+    acertarCor(ctx, theme, w, h);
     this.bgCanvas = canvas;
     this.bgThemeId = theme.id;
     this.bgW = w;
@@ -78,6 +88,8 @@ export class Renderer {
       const offset = -range * (1 - Math.max(0, Math.min(1, t)));
       ctx.drawImage(this.bgCanvas, cam.shakeX * 0.3, offset + cam.shakeY * 0.3, this.bgW, this.bgH);
     }
+
+    this.drawVignette(ctx, theme);
 
     const px = cam.pxPerMeter;
     /** @param {number} x @param {number} y */
@@ -151,6 +163,7 @@ export class Renderer {
     if (world.hexBody) {
       const t = world.hexTransform();
       const sprite = sprites.hexagon(world.hexRadius, skin);
+      this.drawSombraDoHexagono(ctx, world, t, toScreen, px);
       const [sx, sy] = toScreen(t.x, t.y);
       ctx.save();
       ctx.translate(sx, sy);
@@ -160,7 +173,6 @@ export class Renderer {
     }
 
     particles.draw(ctx, toScreen, px);
-    this.drawVignette(ctx, theme);
   }
 
   /**
@@ -233,22 +245,131 @@ export class Renderer {
    */
   drawPedestal(ctx, world, theme, toScreen, px) {
     const [sx, sy] = toScreen(world.pedestalX(), 0);
-    ctx.save();
-    paintPedestal({
-      ctx,
-      sx,
-      sy,
-      w: world.pedestalHalfWidth * 2 * px,
-      h: PEDESTAL_HALF_H * 2 * px,
-      px,
-      vh: this.viewport.height,
-      theme,
-    });
-    ctx.restore();
+    const vh = this.viewport.height;
+    // O pe do pedestal desce ate o fim da tela na camera mais baixa, que e quando
+    // ele aparece mais; dai para cima a borda da tela corta a imagem.
+    const cam = this.camera;
+    const queda = Math.max(px, Math.ceil(vh - (sy - (cam.y - Math.min(cam.y, cam.minY)) * px)));
+    if (sy < vh + px && sy > -vh * 2) {
+      const w = world.pedestalHalfWidth * 2 * px;
+      const h = PEDESTAL_HALF_H * 2 * px;
+      const im = this.imagemDoPedestal(theme, w, h, px, queda);
+      const dpr = this.viewport.dpr;
+      // Preso ao pixel da tela quando esta parado, senao a borda sai borrada; o
+      // pedestal que balanca anda em fracoes, junto com a torre.
+      const x = world.pedestalOscillate ? sx : Math.round(sx * dpr) / dpr;
+      const y = Math.round(sy * dpr) / dpr;
+      ctx.drawImage(im.tela, x - im.x, y - im.y, im.w, im.h);
+      this.drawSombraDaTorre(ctx, world, x, y, px, h, theme);
+    }
     if (world.regra && world.regra.tipo === 'dourado') {
       const meia = (world.regra.meia + world.hexHalfWidth() * 0.5) * px;
       paintFaixaDourada(ctx, sx, sy, meia, px, world.time);
     }
+  }
+
+  /**
+   * O pedestal do tema pintado uma vez, com o brilho ja embutido.
+   * @param {import('./themes.js').Theme} theme
+   * @param {number} w
+   * @param {number} h
+   * @param {number} px
+   * @param {number} queda do tampo ate o pe da tela, px
+   */
+  imagemDoPedestal(theme, w, h, px, queda) {
+    const dpr = this.viewport.dpr;
+    const chave = [theme.id, w.toFixed(1), h.toFixed(1), Math.ceil(queda / 40), dpr].join('|');
+    if (this.pedestal && this.pedestal.chave === chave) return this.pedestal;
+    const alto = Math.ceil(queda / 40) * 40;
+    // Folga do brilho em volta e do que alarga para baixo (degraus, facho).
+    const folga = Math.ceil(px * 1.3);
+    const lado = Math.ceil(w * 0.66) + folga;
+    const largura = lado * 2;
+    const altura = folga + alto;
+    const tela = novaTela(largura * dpr, altura * dpr);
+    const g = tinta(tela);
+    g.scale(dpr, dpr);
+    paintPedestal({ ctx: g, sx: lado, sy: folga, w, h, px, vh: altura, theme });
+    this.pedestal = { tela, chave, x: lado, y: folga, w: tela.width / dpr, h: tela.height / dpr };
+    return this.pedestal;
+  }
+
+  /**
+   * Sombra no tampo do pedestal, so debaixo das casas que estao pousadas nele:
+   * some quando a torre sai dali.
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {*} world
+   * @param {number} sx centro do pedestal na tela
+   * @param {number} sy tampo
+   * @param {number} px
+   * @param {number} h altura do pedestal, px
+   * @param {import('./themes.js').Theme} theme
+   */
+  drawSombraDaTorre(ctx, world, sx, sy, px, h, theme) {
+    const lista = this.apoios;
+    let n = 0;
+    const pedX = world.pedestalX();
+    const beira = world.pedestalHalfWidth - 0.04;
+    for (const piece of world.pieces) {
+      if (!piece.alive) continue;
+      const pos = piece.body.getPosition();
+      if (pos.y > (piece.cw + piece.ch) / 2 + 0.3) continue;
+      const a = piece.body.getAngle();
+      const cos = Math.cos(a);
+      const sen = Math.sin(a);
+      const meia = (Math.abs(cos) + Math.abs(sen)) / 2;
+      for (const c of piece.cells) {
+        const lx = c[0] + 0.5 - piece.cw / 2;
+        const ly = c[1] + 0.5 - piece.ch / 2;
+        const vao = pos.y + lx * sen + ly * cos - meia;
+        if (vao > 0.12 || vao < -0.3) continue;
+        const cx = pos.x + lx * cos - ly * sen - pedX;
+        const x0 = Math.max(-beira, cx - meia);
+        const x1 = Math.min(beira, cx + meia);
+        if (x1 - x0 < 0.1) continue;
+        // Insere em ordem e emenda com o trecho vizinho: as sombras nao se somam.
+        let i = n;
+        while (i > 0 && lista[(i - 1) * 2] > x0) {
+          lista[i * 2] = lista[(i - 1) * 2];
+          lista[i * 2 + 1] = lista[(i - 1) * 2 + 1];
+          i--;
+        }
+        lista[i * 2] = x0;
+        lista[i * 2 + 1] = x1;
+        n++;
+      }
+    }
+    const alfa = theme.style === 'neon' ? 0.38 : 0.55;
+    for (let i = 0; i < n; ) {
+      const x0 = lista[i * 2];
+      let x1 = lista[i * 2 + 1];
+      for (i++; i < n && lista[i * 2] < x1 + 0.25; i++) x1 = Math.max(x1, lista[i * 2 + 1]);
+      sombraNoTampo(ctx, sx + x0 * px, sx + x1 * px, sy, Math.min(h * 0.62, px * 0.3), alfa);
+    }
+  }
+
+  /**
+   * Oval macia na peca em que o hexagono esta apoiado. So existe com apoio
+   * embaixo, e encolhe onde a peca acaba para nao pintar o ar.
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {*} world
+   * @param {{x:number, y:number, angle:number}} t
+   * @param {(x:number,y:number)=>number[]} toScreen
+   * @param {number} px
+   */
+  drawSombraDoHexagono(ctx, world, t, toScreen, px) {
+    const r = world.hexRadius;
+    let fundo = 0;
+    for (let i = 0; i < 6; i++) fundo = Math.min(fundo, Math.sin(t.angle + (i * Math.PI) / 3) * r);
+    const y = t.y + fundo;
+    const dentro = y - 0.07;
+    if (!world.pickAt(t.x, dentro, 0)) return;
+    const meia = r * 0.86;
+    const esq = world.pickAt(t.x - meia, dentro, 0) ? meia : r * 0.4;
+    const dir = world.pickAt(t.x + meia, dentro, 0) ? meia : r * 0.4;
+    const [x0, sy] = toScreen(t.x - esq, y);
+    const [x1] = toScreen(t.x + dir, y);
+    sombraOval(ctx, x0, x1, sy, px * 0.26, 0.55);
   }
 
   /**
@@ -319,21 +440,14 @@ export class Renderer {
    */
   drawVignette(ctx, theme) {
     const vp = this.viewport;
-    const g = ctx.createRadialGradient(
-      vp.width / 2,
-      vp.height / 2,
-      Math.min(vp.width, vp.height) * 0.35,
-      vp.width / 2,
-      vp.height / 2,
-      Math.max(vp.width, vp.height) * 0.78,
-    );
-    g.addColorStop(0, 'rgba(0,0,0,0)');
-    g.addColorStop(1, theme.style === 'flat' || theme.style === 'paper' ? 'rgba(40,30,20,0.16)' : 'rgba(0,0,0,0.42)');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, vp.width, vp.height);
+    const chave = `${theme.id}|${vp.width}|${vp.height}`;
+    if (!this.vinheta || this.vinhetaChave !== chave) {
+      this.vinheta = fazerVinheta(theme, vp.width, vp.height);
+      this.vinhetaChave = chave;
+    }
+    ctx.drawImage(this.vinheta, 0, 0, vp.width, vp.height);
   }
 }
-
 
 /**
  * @param {CanvasRenderingContext2D} ctx

@@ -7,6 +7,7 @@
  */
 
 import { Rng } from '../core/rng.js';
+import { nebulosa, nuvemDoce, grao } from './luz.js';
 
 /**
  * @param {CanvasRenderingContext2D} ctx
@@ -105,6 +106,7 @@ export function paintBackground(ctx, th, w, h) {
       glow.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = glow;
       ctx.fillRect(0, 0, w, h);
+      nebulosa(ctx, w, h);
       ctx.fillStyle = '#ffffff';
       for (let i = 0; i < 48; i++) {
         ctx.globalAlpha = rng.range(0.18, 0.8);
@@ -257,15 +259,11 @@ export function paintBackground(ctx, th, w, h) {
     }
 
     case 'candy': {
-      ctx.fillStyle = 'rgba(255,255,255,0.5)';
       for (let i = 0; i < 6; i++) {
         const cx = rng.range(0, w);
         const cy = rng.range(h * 0.05, h * 0.4);
         const r = rng.range(w * 0.07, w * 0.16);
-        ctx.beginPath();
-        ctx.arc(cx, cy, r, 0, Math.PI * 2);
-        ctx.arc(cx + r * 0.7, cy + r * 0.1, r * 0.8, 0, Math.PI * 2);
-        ctx.fill();
+        nuvemDoce(ctx, cx, cy, r * 0.82, 60 + i, [255, 252, 255], [246, 196, 232], 0.72);
       }
       const colors = ['#ff8ec4', '#8ee6ff', '#ffe58e', '#a8ffc0', '#d3a8ff'];
       for (let i = 0; i < 46; i++) {
@@ -280,6 +278,18 @@ export function paintBackground(ctx, th, w, h) {
       ctx.globalAlpha = 1;
       ctx.fillStyle = th.ground;
       ctx.fillRect(0, h * 0.82, w, h);
+      // Granulado de acucar: graos claros e alguns escuros, mais juntos na beira.
+      const graos = Math.min(2600, Math.round((w * h * 0.18) / 150));
+      for (let i = 0; i < graos; i++) {
+        const t = rng.next();
+        const s = rng.range(0.8, 2.1);
+        ctx.fillStyle = i % 4 === 0 ? 'rgba(92,60,170,0.35)' : 'rgba(255,240,255,0.62)';
+        ctx.globalAlpha = rng.range(0.35, 1);
+        ctx.fillRect(rng.range(0, w), h * 0.82 + t * t * h * 0.18, s, s);
+      }
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = 'rgba(255,244,255,0.55)';
+      ctx.fillRect(0, h * 0.82, w, 2);
       break;
     }
 
@@ -372,4 +382,5 @@ export function paintBackground(ctx, th, w, h) {
       break;
     }
   }
+  grao(ctx, w, h);
 }
